@@ -104,8 +104,11 @@ export async function renderStructurizrArtifacts(input: unknown, outputPath?: st
 }
 
 export async function renderArtifacts(diagram: C4Diagram, outputPath?: string, sources?: RelationshipSources) {
+  return writeRenderedArtifacts(diagram, await renderCompactC4(diagram, sources), outputPath);
+}
+
+export async function writeRenderedArtifacts(diagram: C4Diagram, compact: Awaited<ReturnType<typeof renderCompactC4>>, outputPath?: string) {
   const mermaidOutput = renderC4Mermaid(diagram);
-  const compact = await renderCompactC4(diagram, sources);
   let artifacts: { markdown: string; svg: string; png: string; html: string } | undefined;
   if (outputPath) {
     if (!/\.md$/i.test(outputPath)) throw new Error("outputPath must end in .md");

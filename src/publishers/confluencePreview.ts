@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { htmlText, renderWikiDiagrams, writeWikiAttachments, type WikiAttachment, type WikiDiagram } from "./wikiDiagrams.js";
+import { htmlText, renderWikiDiagrams, writeWikiAttachments, type WikiAttachment, type WikiDiagram, type RenderedPage } from "./wikiDiagrams.js";
 
 export interface ConfluencePreview {
   title: string;
@@ -105,7 +105,10 @@ p { margin: 0 0 12px; }
 }
 
 export async function buildConfluencePreview(input: unknown): Promise<ConfluencePreview> {
-  const { title, description, diagrams } = await renderWikiDiagrams(input);
+  return formatConfluencePreview(await renderWikiDiagrams(input));
+}
+
+export function formatConfluencePreview({ title, description, diagrams }: RenderedPage): ConfluencePreview {
   return {
     title,
     storage: renderStorage(description, diagrams),

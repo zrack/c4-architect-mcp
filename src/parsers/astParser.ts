@@ -8,6 +8,8 @@ import {
 } from "../model/graph.js";
 import { createBoundaryMapper, loadBoundaryConfig, type BoundaryConfig, type BoundaryAssignment } from "../model/config.js";
 import { extractSourceFacts, type SourceFacts, type DependencyFact } from "./syntaxFacts.js";
+import { fingerprint, mappingFingerprint } from "../model/comparison.js";
+import { version } from "../version.js";
 import { createModuleResolver } from "./moduleResolver.js";
 
 // These names remain available to callers of the original parser API.
@@ -21,6 +23,7 @@ export interface AnalyzeOptions {
   config?: BoundaryConfig;
   /** Explicit tsconfig.json; otherwise the nearest parent config is used. */
   tsconfigPath?: string;
+  scope?: string;
 }
 
 const DATABASE_PACKAGES: Record<string, string> = {
@@ -116,7 +119,8 @@ export async function analyzeDirectory(targetDir: string, c4Level: AbstractionLe
   if (!(await fs.stat(root)).isDirectory()) throw new Error(`Analysis target is not a directory: ${targetDir}`);
   const diagnostics: GraphDiagnostic[] = [];
   const configPath = options.configPath ? path.resolve(options.configPath) : undefined;
-  const mapper = createBoundaryMapper(root, options.config ?? (configPath ? await loadBoundaryConfig(configPath) : undefined));
+  const config = options.config ?? (configPath ? await loadBoundaryConfig(configPath) : undefined);
+  const mapper = createBoundaryMapper(root, config);
   const discovered = await discover(root, diagnostics);
   const resolver = createModuleResolver(root, discovered.manifests, options.tsconfigPath);
   diagnostics.push(...resolver.diagnostics);
@@ -181,8 +185,11 @@ export async function analyzeDirectory(targetDir: string, c4Level: AbstractionLe
     edge.evidence.push(fact.evidence);
     edges.set(id, edge);
   }
+  const imports: string[] = [];
   for (const file of files.values()) {
     for (const fact of file.facts.dependencies) {
+      // Record occurrences before resolution or group rollup hides a reference.
+      imports.push(JSON.stringify([file.relativePath, fact.kind, fact.typeOnly, fact.specifier]));
       const resolved = resolver.resolve(fact.specifier, file.absolutePath, fact.kind, fact.resolutionMode);
       const targetFile = resolved.resolvedPath ? files.get(resolved.resolvedPath) : undefined;
       if (targetFile) { connect(file.nodeId, targetFile.nodeId, fact, false); continue; }
@@ -236,6 +243,9 @@ export async function analyzeDirectory(targetDir: string, c4Level: AbstractionLe
   return validateArchitectureGraph({
     schemaVersion: GRAPH_SCHEMA_VERSION,
     metadata: { scannedDirectory: root, abstractionLevel: c4Level, filesScanned: sources.length, timestamp: new Date().toISOString(),
+      scanProfile: { analyzer: version, mapping: mappingFingerprint(config), resolution: resolver.resolutionFingerprint,
+        scope: options.scope ?? (resolver.configPath ? slash(path.relative(path.dirname(resolver.configPath), root)) || "." : "."),
+        imports: fingerprint(imports.sort()) },
       analysisStatus: diagnostics.some(item => item.severity !== "info") || sources.some(source => source.parseStatus !== "complete") ? "partial" : "complete",
       ...(configPath ? { configPath } : {}), ...(resolver.configPath ? { tsconfigPath: resolver.configPath } : {}) },
     nodes: [...nodes.values()].sort((a, b) => compare(a.id, b.id)), edges: [...edges.values()].sort((a, b) => compare(a.id, b.id)),

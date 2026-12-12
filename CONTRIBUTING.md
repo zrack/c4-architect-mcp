@@ -21,7 +21,7 @@ npm ci
 npm test
 ```
 
-`npm test` builds the server and runs the test suite. Use `npm run dev` to watch TypeScript changes. MCP clients launch the built `dist/index.js`; rebuild and reconnect the server before testing a change through a client.
+`npm test` builds the server and runs up to four test files at a time. Several suites start MCP subprocesses and render diagrams. Run the package check separately to avoid competing for the same CPU and output files. Use `npm run dev` to watch TypeScript changes. MCP clients launch the built `dist/index.js`; rebuild and reconnect the server before testing a change through a client.
 
 Run the browser checks when changing layout, SVG, HTML interaction, or exports:
 

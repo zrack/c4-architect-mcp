@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { assessComparison, scanProfileSchema, type ScanProfile } from "./comparison.js";
 
 export const GRAPH_SCHEMA_VERSION = "1.0" as const;
 export type AbstractionLevel = "Context" | "Container" | "Component";
@@ -76,6 +77,7 @@ export interface ArchitectureGraph {
     filesScanned: number;
     timestamp: string;
     analysisStatus: "complete" | "partial";
+    scanProfile?: ScanProfile;
     configPath?: string;
     commit?: string;
     [key: string]: unknown;
@@ -103,6 +105,7 @@ const evidenceSchema = z.object({
 export const architectureGraphSchema = z.object({
   schemaVersion: z.literal(GRAPH_SCHEMA_VERSION),
   metadata: z.object({
+    scanProfile: scanProfileSchema.optional(),
     scannedDirectory: nonempty, abstractionLevel: z.enum(["Context", "Container", "Component"]),
     filesScanned: z.number().int().nonnegative(), timestamp: z.string().datetime({ offset: true }),
     analysisStatus: z.enum(["complete", "partial"]), configPath: nonempty.optional(), commit: nonempty.optional(),
@@ -374,7 +377,8 @@ function validateComparisonGraphs(beforeInput: ArchitectureGraph, afterInput: Ar
   return { before, after };
 }
 
-function computeArchitectureDiff(before: ArchitectureGraph, after: ArchitectureGraph) {
+function computeArchitectureDiff(before: ArchitectureGraph, after: ArchitectureGraph, allowModelChanges?: boolean) {
+  const comparison = assessComparison(before, after, allowModelChanges);
   const compare = <T>(left: T[], right: T[], key: (item: T) => string, value: (item: T, scanDirectory: string) => unknown) => {
     const previous = new Map(left.map(item => [key(item), item])), next = new Map(right.map(item => [key(item), item]));
     const added = [...next.keys()].filter(id => !previous.has(id)).sort();
@@ -384,7 +388,7 @@ function computeArchitectureDiff(before: ArchitectureGraph, after: ArchitectureG
     return { counts: { added: added.length, removed: removed.length, changed: changed.length }, added, removed, changed };
   };
   return {
-    graphVersion: before.schemaVersion, abstractionLevel: before.metadata.abstractionLevel,
+    comparison, graphVersion: before.schemaVersion, abstractionLevel: before.metadata.abstractionLevel,
     nodes: compare(before.nodes, after.nodes, node => node.id, nodeSemantics),
     edges: compare(before.edges, reconcileUnmatchedEdges(before, after), edge => edge.id, edgeSemantics),
     hierarchy: compare(before.hierarchy, after.hierarchy, boundary => boundary.id,
@@ -393,15 +397,15 @@ function computeArchitectureDiff(before: ArchitectureGraph, after: ArchitectureG
   };
 }
 
-export function diffArchitectureGraphs(beforeInput: ArchitectureGraph, afterInput: ArchitectureGraph) {
+export function diffArchitectureGraphs(beforeInput: ArchitectureGraph, afterInput: ArchitectureGraph, allowModelChanges?: boolean) {
   const { before, after } = validateComparisonGraphs(beforeInput, afterInput);
-  return computeArchitectureDiff(before, after);
+  return computeArchitectureDiff(before, after, allowModelChanges);
 }
 
-export function compareArchitectureGraphs(beforeInput: ArchitectureGraph, afterInput: ArchitectureGraph, options: { limit?: number; maxBytes?: number } = {}) {
+export function compareArchitectureGraphs(beforeInput: ArchitectureGraph, afterInput: ArchitectureGraph, options: { limit?: number; maxBytes?: number; allowModelChanges?: boolean } = {}) {
   const { before, after } = validateComparisonGraphs(beforeInput, afterInput);
   const limit = bounded(options.limit, 50, 1, 100, "limit"), maxBytes = bounded(options.maxBytes, 16000, 2048, 64000, "maxBytes");
-  const result = { ...computeArchitectureDiff(before, after), truncated: false };
+  const result = { ...computeArchitectureDiff(before, after, options.allowModelChanges), truncated: false };
   const categories = [result.nodes, result.edges, result.hierarchy, result.sources];
   for (const category of categories) {
     for (const key of ["added", "removed", "changed"] as const) {

@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { findConflicts, type ViewConflict } from "./consistency.js";
 import { diagramSchema, type C4Diagram } from "./diagram.js";
 
 const text = z.string().trim().min(1);
@@ -50,6 +51,7 @@ interface ViewReview extends z.infer<typeof viewSchema> {
   retainedClaims: { claim: string; statement: string; value: string; kind: Claim["kind"] }[];
 }
 export interface WalkthroughReview {
+  conflicts: ViewConflict[];
   title: string;
   scenario: string;
   views: ViewReview[];
@@ -117,9 +119,9 @@ function resolveEvidence(diagram: C4Diagram, ref: Evidence, claim: string): stri
   return `${arrow} · ${nodeLabel(ref.from)} → ${nodeLabel(ref.to)} · ${ref.label}`;
 }
 
-export async function reviewWalkthrough(manifestPath: string, scenarioPath: string): Promise<WalkthroughReview> {
+export async function loadWalkthrough(manifestPath: string, scenarioPath?: string) {
   const [manifest, scenario] = await Promise.all([
-    readModel(manifestPath, manifestSchema), readModel(scenarioPath, scenarioSchema),
+    readModel(manifestPath, manifestSchema), scenarioPath ? readModel(scenarioPath, scenarioSchema) : scenarioSchema.parse({ title: "Baseline" }),
   ]);
   const directory = path.dirname(await fs.realpath(manifestPath));
   const views: ViewReview[] = manifest.views.map(view => ({
@@ -185,5 +187,11 @@ export async function reviewWalkthrough(manifestPath: string, scenarioPath: stri
     if (answer) answeredQuestions.push({ ...question, answer: answer.answer, notes: resolvedNotes });
     else openQuestions.push(question);
   }
-  return { title: manifest.title, scenario: scenario.title, views, changes, openQuestions, answeredQuestions };
+  const review: WalkthroughReview = { title: manifest.title, scenario: scenario.title, views, changes, openQuestions,
+    answeredQuestions, conflicts: findConflicts(diagrams) };
+  return { manifest, diagrams, review };
+}
+
+export async function reviewWalkthrough(manifestPath: string, scenarioPath: string): Promise<WalkthroughReview> {
+  return (await loadWalkthrough(manifestPath, scenarioPath)).review;
 }

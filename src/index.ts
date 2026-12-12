@@ -23,10 +23,35 @@ import { explainFile } from "./renderers/explainFile.js";
 import { writeWalkthroughReview } from "./renderers/walkthroughReview.js";
 import { writeReplayWalkthrough } from "./renderers/replayWalkthrough.js";
 import { fileImpact, fileImpactLimits } from "./renderers/fileImpact.js";
+import { documentOptions, generateDocuments } from "./renderers/document.js";
+import { checkArchitectureRules } from "./renderers/rules.js";
+import { diagnoseSetup, doctorOptions } from "./doctor.js";
 import { version } from "./version.js";
 
 const server = new McpServer({ name: "c4-architect-mcp", version });
 const textResult = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }] });
+
+server.tool("diagnose_setup",
+  "Check the installed Node and server versions, actual stdio tool list, optional visible client tools, walkthrough inputs and an optional local TypeScript scan.",
+  doctorOptions, async options => {
+    const result = await diagnoseSetup(options);
+    return { ...textResult(result), structuredContent: result };
+  });
+
+server.tool("generate_architecture_docs",
+  "Generate an offline documentation folder with editable diagrams, Markdown, and three page previews. Supply a brief, a manifestPath or example: true.",
+  documentOptions, async options => {
+    const result = await generateDocuments(options);
+    return { ...textResult(result), structuredContent: result };
+  });
+
+server.tool("check_architecture_rules",
+  "Check forbidden direct dependencies against a saved Component graph and a local JSON rule set. Returns passed, failed or incomplete with source evidence.",
+  { graphPath: z.string().min(1), rulesPath: z.string().min(1), outputPath: z.string().min(1).optional() },
+  async ({ graphPath, rulesPath, outputPath }) => {
+    const result = await checkArchitectureRules(graphPath, rulesPath, outputPath);
+    return { ...textResult(result), structuredContent: result };
+  });
 
 server.tool("review_replay_walkthrough",
   "Simulate success, a failed Oracle write, and restart after commit for two Kafka bridge placements. Save the six traces, checkpoint owners, Dynamic diagrams, and side-by-side comparisons.",
@@ -84,13 +109,14 @@ server.tool("analyze_architectural_boundaries",
   "Locally parses TypeScript/TSX dependencies with source evidence, inferred or declared C4 mappings, and diagnostics. Save a graph and return a summary to keep the response small.",
   {
     targetDir: z.string().describe("Directory to scan"), c4Level: z.enum(["Context", "Container", "Component"]),
+    scope: z.string().trim().min(1).max(256).optional().describe("Stable scan scope shared by both checkouts"),
     configPath: z.string().optional().describe("Explicit JSON boundary configuration path"),
     tsconfigPath: z.string().optional().describe("TypeScript resolution configuration; read as data"),
     outputPath: z.string().optional().describe("Save canonical versioned graph JSON"),
     responseMode: z.enum(["graph", "summary"]).default("graph"),
-  }, async ({ targetDir, c4Level, configPath, tsconfigPath, outputPath, responseMode }) => {
+  }, async ({ targetDir, c4Level, configPath, tsconfigPath, scope, outputPath, responseMode }) => {
     if (responseMode === "summary" && !outputPath) throw new Error("summary mode requires outputPath so the complete graph remains available");
-    const graph = await analyzeDirectory(path.resolve(targetDir), c4Level, { configPath, tsconfigPath });
+    const graph = await analyzeDirectory(path.resolve(targetDir), c4Level, { configPath, tsconfigPath, scope });
     if (outputPath) { await fs.mkdir(path.dirname(path.resolve(outputPath)), { recursive: true }); await writeArchitectureGraph(outputPath, graph); }
     return textResult(responseMode === "summary" ? { ...summarizeArchitectureGraph(graph), graphPath: path.resolve(outputPath!) } : graph);
   });
@@ -107,7 +133,8 @@ server.tool("query_architecture_graph", "Read a bounded neighborhood or search r
   }, async ({ graphPath, ...options }) => textResult(queryArchitectureGraph(await readArchitectureGraph(graphPath), options)));
 
 server.tool("compare_architecture_graphs", "Compare two saved graphs at the same abstraction level. Reports full change counts with bounded detail; timestamps and scan-root location do not create changes.",
-  { beforePath: z.string(), afterPath: z.string(), limit: z.number().int().min(1).max(100).default(25), maxBytes: z.number().int().min(2048).max(64000).default(16000) },
+  { beforePath: z.string(), afterPath: z.string(),
+    allowModelChanges: z.boolean().optional().describe("Explicitly inspect different settings after reviewing the mismatch."), limit: z.number().int().min(1).max(100).default(25), maxBytes: z.number().int().min(2048).max(64000).default(16000) },
   async ({ beforePath, afterPath, ...options }) => textResult(compareArchitectureGraphs(await readArchitectureGraph(beforePath), await readArchitectureGraph(afterPath), options)));
 
 server.tool("render_architecture_graph", "Render a saved graph or a focused node neighborhood as a compact C4 image and Mermaid source, or as editable Draw.io XML with format drawio.",

@@ -3,6 +3,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { diffArchitectureGraphs, readArchitectureGraph, type ArchitectureEdge, type ArchitectureGraph, type ArchitectureNode,
   type GraphDiagnostic } from "../model/graph.js";
+import { checkRules, readRules, type RuleResult } from "../model/rules.js";
+import { formatRules } from "./rules.js";
 import { selectGraphNeighborhood } from "../model/neighborhood.js";
 import { diagramFromView, renderArtifacts } from "./artifacts.js";
 import type { C4Diagram } from "./c4Mermaid.js";
@@ -119,7 +121,7 @@ function neighborhoodFocus(graph: ArchitectureGraph, nodeId: string, snapshot: s
 }
 
 function changedDependencies(before: ArchitectureGraph, after: ArchitectureGraph, dependencies: DependencyChange[],
-  title: string, links?: SnapshotLinks) {
+  title: string, links?: SnapshotLinks, mixedSettings = false) {
   const baseNodes = byId(before.nodes), headNodes = byId(after.nodes);
   // Reserve space for each kind of change when one category alone would fill the diagram.
   const ranked = changes.flatMap(kind => dependencies.filter(change => change.kind === kind)
@@ -154,8 +156,10 @@ function changedDependencies(before: ArchitectureGraph, after: ArchitectureGraph
   }
 
   const graph = { ...after, edges, nodes: [...nodes.values()], hierarchy: [...byId([...before.hierarchy, ...after.hierarchy]).values()] };
-  const diagram = diagramFromView(graph, `${title} · Dependency changes`, undefined, true);
-  const caption = `${visible.size} of ${dependencies.length} dependency changes · ${nodes.size} nodes · ${edges.length} arrows`;
+  const heading = mixedSettings ? "Graph changes across different settings" : "Dependency changes";
+  const diagram = diagramFromView(graph, `${title} · ${heading}`, undefined, true);
+  const caption = `${visible.size} of ${dependencies.length} ${mixedSettings ? "graph" : "dependency"} change${dependencies.length === 1 ? "" : "s"}`
+    + ` · ${nodes.size} nodes · ${edges.length} arrow${edges.length === 1 ? "" : "s"}`;
   diagram.caption = caption;
   const focus: ReviewFocus = { diagram, sources, digest: digestOf([diagram, sources]), summary: caption, keyLabel: "Diagram relationship key" };
   const notes = visible.size < dependencies.length
@@ -163,8 +167,8 @@ function changedDependencies(before: ArchitectureGraph, after: ArchitectureGraph
   return { focus, details: [table(["Arrow", "Change", "Relationship", "Source evidence"], rows), ...notes] };
 }
 
-function reviewMarkdown(before: ArchitectureGraph, after: ArchitectureGraph, title: string, links?: SnapshotLinks, focusChanges = false) {
-  const diff = diffArchitectureGraphs(before, after);
+function reviewMarkdown(before: ArchitectureGraph, after: ArchitectureGraph, title: string, diff: ReturnType<typeof diffArchitectureGraphs>,
+  links?: SnapshotLinks, focusChanges = false, rules?: RuleResult) {
   const beforeNodes = byId(before.nodes), afterNodes = byId(after.nodes);
   const beforeEdges = byId(before.edges), afterEdges = byId(after.edges);
   const dependencyChanges = changes.flatMap(kind => diff.edges[kind].map(id => ({ kind,
@@ -200,10 +204,13 @@ function reviewMarkdown(before: ArchitectureGraph, after: ArchitectureGraph, tit
     `Compared saved ${diff.abstractionLevel} graphs. Source locations are relative to each scan root.`,
     table(["Snapshot", "Revision", "Analysis", "Source files"], [["Base", before.metadata.commit ?? "—", before.metadata.analysisStatus, String(before.sources.length)],
       ["Head", after.metadata.commit ?? "—", after.metadata.analysisStatus, String(after.sources.length)]]),
-    table(["Changes", "Added", "Removed", "Changed"], [countsRow("Dependencies", diff.edges.counts),
+    ...diff.comparison.warnings.map(warning => "**Comparison caution.** " + warning),
+    "Observed source import references before grouping · **" + diff.comparison.imports + "**. Counts below describe graph relationships.",
+    table(["Changes", "Added", "Removed", "Changed"], [countsRow(diff.comparison.status === "different-settings" ? "Graph edges across different settings" : "Dependencies", diff.edges.counts),
       countsRow("Declared boundaries", boundaryCounts),
       countsRow("Declared source assignments", { added: 0, removed: 0, changed: assignmentChanges.length }),
       countsRow("Source files", diff.sources.counts)]),
+    ...(rules ? [formatRules(rules, links?.head)] : []),
   ];
   if (!dependencyChanges.length && !boundaryChanges.length && !assignmentChanges.length) {
     sections.push("No dependency or declared boundary changes detected in the saved graphs.");
@@ -229,9 +236,11 @@ function reviewMarkdown(before: ArchitectureGraph, after: ArchitectureGraph, tit
     if (omitted) sections.push(`${omitted} more unresolved locations are available in the saved graphs.`);
   }
 
-  const delta = focusChanges && dependencyChanges.length ? changedDependencies(before, after, dependencyChanges, title, links) : undefined;
-  if (delta) sections.push("## Dependency changes", ...delta.details);
-  else if (dependencyChanges.length) sections.push("## Dependency changes", detailRows(["Change", "Relationship", "Source evidence"],
+  const mixedSettings = diff.comparison.status === "different-settings";
+  const heading = mixedSettings ? "## Graph changes across different settings" : "## Dependency changes";
+  const delta = focusChanges && dependencyChanges.length ? changedDependencies(before, after, dependencyChanges, title, links, mixedSettings) : undefined;
+  if (delta) sections.push(heading, ...delta.details);
+  else if (dependencyChanges.length) sections.push(heading, detailRows(["Change", "Relationship", "Source evidence"],
     dependencyChanges.map(({ kind, base, head }) => [labels[kind],
       [base && edgeLabel(base, beforeNodes), head && edgeLabel(head, afterNodes)].filter(Boolean).join(" → "),
       { markdown: [base && `Base · ${evidence(base, links?.base)}`, head && `Head · ${evidence(head, links?.head)}`].filter(Boolean).join(" · ") },
@@ -271,7 +280,8 @@ function reviewMarkdown(before: ArchitectureGraph, after: ArchitectureGraph, tit
 }
 
 export async function writeArchitectureReview(beforePath: string, afterPath: string, outputPath: string,
-  title = "PR architecture review", sourceLinks?: GithubSourceOptions & { headRepository?: string }, focusChanges = false) {
+  title = "PR architecture review", sourceLinks?: GithubSourceOptions & { headRepository?: string }, focusChanges = false,
+  options: { allowModelChanges?: boolean; rulesPath?: string } = {}) {
   if (!/\.md$/i.test(outputPath)) throw new Error("Review output must end in .md");
   const reportPath = path.resolve(outputPath);
   const directory = path.dirname(reportPath);
@@ -280,7 +290,10 @@ export async function writeArchitectureReview(beforePath: string, afterPath: str
   ] as const);
   const links = sourceLinks && { base: githubSourceLink(before.metadata.commit, sourceLinks, "Base"),
     head: githubSourceLink(after.metadata.commit, { ...sourceLinks, repository: sourceLinks.headRepository ?? sourceLinks.repository }, "Head") };
-  const { sections, focus } = reviewMarkdown(before, after, title, links, focusChanges);
+  const diff = diffArchitectureGraphs(before, after, options.allowModelChanges);
+  const rules = options.rulesPath ? checkRules(after, await readRules(options.rulesPath)) : undefined;
+  if (options.rulesPath) inputFiles.push(await fs.realpath(options.rulesPath));
+  const { sections, focus } = reviewMarkdown(before, after, title, diff, links, focusChanges, rules);
   await fs.mkdir(directory, { recursive: true });
   const checkDestination = async (filename: string) => {
     const existing = await fs.realpath(filename).catch(error => {
@@ -310,7 +323,7 @@ export async function writeArchitectureReview(beforePath: string, afterPath: str
     const stagedReport = path.join(staging, path.basename(reportPath));
     await fs.writeFile(stagedReport, sections.join("\n\n") + "\n", "utf8");
     await fs.rename(stagedReport, reportPath);
-    return { reportPath, ...(diagram ? { diagram } : {}) };
+    return { reportPath, comparison: diff.comparison, ...(rules ? { rules } : {}), ...(diagram ? { diagram } : {}) };
   } finally {
     await fs.rm(staging, { recursive: true, force: true });
   }

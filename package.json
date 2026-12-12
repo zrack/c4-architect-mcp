@@ -1,6 +1,6 @@
 {
   "name": "c4-architect-mcp",
-  "version": "0.2.0-alpha.16",
+  "version": "0.2.0-alpha.17",
   "description": "Local TypeScript architecture analysis with source evidence, C4 diagrams, and interactive exports over MCP",
   "type": "module",
   "bin": {
@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "tsc && node scripts/prepare-bin.mjs",
-    "test": "npm run build && node --test test/*.test.mjs",
+    "test": "npm run build && node --test --test-concurrency=4 test/*.test.mjs",
     "test:layout": "npm run build && node scripts/render-component-fixtures.mjs && node scripts/check-component-layout.mjs",
     "start": "node dist/index.js",
     "dev": "tsc -w",

@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { htmlEntities, htmlText, renderWikiDiagrams, writeWikiAttachments, type WikiAttachment, type WikiDiagram } from "./wikiDiagrams.js";
+import { htmlEntities, htmlText, renderWikiDiagrams, writeWikiAttachments, type WikiAttachment, type WikiDiagram, type RenderedPage } from "./wikiDiagrams.js";
 
 export { wikiDocumentSchema as adoWikiDocumentSchema } from "./wikiDiagrams.js";
 
@@ -107,7 +107,10 @@ p { margin: 0 0 12px; }
 }
 
 export async function buildAdoWikiPreview(input: unknown): Promise<AdoWikiPreview> {
-  const { title, description, diagrams } = await renderWikiDiagrams(input);
+  return formatAdoWikiPreview(await renderWikiDiagrams(input));
+}
+
+export function formatAdoWikiPreview({ title, description, diagrams }: RenderedPage): AdoWikiPreview {
   return {
     markdown: renderMarkdown(title, description, diagrams),
     html: renderHtml(title, description, diagrams),

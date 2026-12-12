@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { reviewWalkthrough, type WalkthroughReview } from "../model/walkthrough.js";
+import { conflictText } from "../model/consistency.js";
 import { markdownText } from "./sourceLinks.js";
 
 function fileLink(directory: string, file: string, label: string): string {
@@ -26,6 +27,9 @@ function formatReview(review: WalkthroughReview, directory: string, manifest: st
     `**${affected} of ${views.length} ${views.length === 1 ? "diagram" : "diagrams"} ${affected === 1 ? "needs" : "need"} structural review.**`,
     `Baseline wording to revisit in ${annotated} ${annotated === 1 ? "view" : "views"}. ${openQuestions.length} ${openQuestions.length === 1 ? "question stays" : "questions stay"} open.`,
     "",
+    ...(review.conflicts.length ? ["## Cross-view conflicts", "",
+      "Resolve these baseline differences separately from the scenario impact above.", "",
+      ...review.conflicts.map(item => "- " + markdownText(conflictText(item))), ""] : []),
     "## Scenario changes",
     "",
   ];

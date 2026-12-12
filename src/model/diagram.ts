@@ -15,6 +15,8 @@ export const diagramNodeSchema = z.object({
   id: z.string().refine(value => Boolean(value.trim()), "Node ID must not be empty."),
   label: z.string(),
   type: c4NodeTypeSchema,
+  entityId: z.string().trim().min(1).optional().describe("Shared identity across diagrams when node IDs or types differ"),
+  owner: z.string().trim().min(1).optional(),
   technology: z.string().optional(),
   description: z.string().optional(),
   parentId: z.string().optional().describe("ID of the enclosing DeploymentNode in a C4Deployment diagram"),

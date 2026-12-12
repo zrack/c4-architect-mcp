@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { diagramSchema } from "../model/diagram.js";
+import { diagramSchema, type C4Diagram } from "../model/diagram.js";
 import { renderCompactC4 } from "../renderers/compactC4.js";
 
 export const wikiDocumentSchema = z.object({
@@ -30,14 +30,19 @@ export const htmlEntities: Record<string, string> = {
 const singleLine = (value: string) => value.replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim();
 export const htmlText = (value: string) => value.replace(/[&<>"']/g, character => htmlEntities[character]);
 
-export async function renderWikiDiagrams(input: unknown) {
+export type RenderedPage = Awaited<ReturnType<typeof renderWikiDiagrams>>;
+
+export async function renderWikiDiagrams(input: unknown,
+  onRender?: (diagram: C4Diagram, index: number, result: Awaited<ReturnType<typeof renderCompactC4>>) => Promise<void>) {
   const document = wikiDocumentSchema.parse(input);
   const title = singleLine(document.title);
   if (!title) throw new Error("Wiki page title must contain text");
   const description = singleLine(document.description ?? "");
   const diagrams: WikiDiagram[] = [];
   for (const diagram of document.diagrams) {
-    const { png, layout } = await renderCompactC4(diagram);
+    const rendered = await renderCompactC4(diagram);
+    await onRender?.(diagram, diagrams.length, rendered);
+    const { png, layout } = rendered;
     const hash = createHash("sha256").update(png).digest("hex");
     const index = diagrams.length + 1;
     const slug = diagram.c4Level.replace(/^C4/, "").toLowerCase();
