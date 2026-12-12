@@ -2,7 +2,7 @@
 
 User-visible changes are recorded here. Unreleased work is not a published package or release.
 
-## 0.2.0-alpha.17 — unreleased
+## 0.2.0-alpha.17 — 2026-12-12
 
 - Check version, grouping, scope and resolver settings before comparing saved graphs. Identify import changes separately from changes in the model.
 - Detect inconsistent technology or ownership across views. Generate a documentation folder from guided answers or an existing walkthrough with `document`.

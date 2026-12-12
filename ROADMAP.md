@@ -4,13 +4,13 @@ The goal is a dependable path from local code evidence to architecture views tha
 
 This is a direction, not a release schedule. Features marked planned are not available in the current server.
 
-### On this branch · alpha.17 candidate
+### Available in alpha.17
 
-The [checkout walkthrough](README.md#try-the-alpha17-checkout) covers comparison safeguards, cross-view consistency, a guided documentation command, direct dependency rules and setup diagnostics. Enterprise approval templates remain a separate design decision.
+The [alpha.17 walkthrough](README.md#try-alpha17) covers comparison safeguards, cross-view consistency, a guided documentation command, direct dependency rules and setup diagnostics. Enterprise approval templates remain a separate design decision.
 
 ## 1. Trustworthy local foundation — current alpha
 
-The public alpha supports TypeScript and TSX through a local CLI and MCP server over `stdio`. [Current prerelease and installation instructions](https://github.com/zrack/c4-architect-mcp/releases/tag/v0.2.0-alpha.16)
+The public alpha supports TypeScript and TSX through a local CLI and MCP server over `stdio`. [Current npm package](https://www.npmjs.com/package/c4-architect-mcp/v/0.2.0-alpha.17) · [Installation instructions](README.md#get-started)
 
 - Extract dependencies locally with Tree-sitter and resolve supported modules using project configuration.
 - Preserve source locations, file hashes, parse diagnostics, and unresolved dependencies.
