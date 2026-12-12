@@ -16,9 +16,13 @@ const visibleTools = ['analyze_architectural_boundaries', 'get_architecture_summ
   'compare_architecture_graphs', 'render_architecture_graph', 'render_c4_mermaid'];
 const timeout = 90000;
 
-async function workspace(t) {
+async function workspace(t, client) {
   const dir = await mkdtemp(path.join(tmpdir(), 'c4 new user '));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(async () => {
+    // Windows keeps the server's working directory locked until the child exits.
+    try { await client?.close(); }
+    finally { await rm(dir, { recursive: true, force: true }); }
+  });
   const cli = (args, code = 0, input = '') => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [entry, ...args], { cwd: dir, signal: t.signal });
     let stdout = '', stderr = '';
@@ -105,10 +109,9 @@ test('doctor verifies the installed server and distinguishes a stale client from
 });
 
 test('CLI and stdio agree on comparison safeguards, rule failures and document generation', { timeout }, async t => {
-  const { dir, cli } = await workspace(t);
   const client = new Client({ name: 'architecture-review', version: '1' });
+  const { dir, cli } = await workspace(t, client);
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [entry], cwd: dir }));
-  t.after(() => client.close());
   const call = (name, args) => client.callTool({ name, arguments: args });
   const list = (await client.listTools()).tools.map(tool => tool.name).sort();
   const doctor = await call('diagnose_setup', { visibleTools: list });
