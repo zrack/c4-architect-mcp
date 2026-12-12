@@ -1,0 +1,13 @@
+{
+  "system": "Order intake",
+  "purpose": "Record orders and update their fulfillment status.",
+  "actor": "Sales associate",
+  "action": "Submits an order",
+  "web": "Order portal",
+  "service": "Order service",
+  "request": "Order details",
+  "feed": "Kafka",
+  "event": "Shipment confirmed",
+  "store": "Oracle RAC",
+  "record": "Order status"
+}

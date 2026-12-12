@@ -13,7 +13,8 @@
       "id": "web-app",
       "label": "Web app",
       "type": "Container",
-      "technology": "Hosting style open",
+      "description": "Hosting style open",
+      "technology": "Tier 1 · Presentation",
       "parentId": "web-env"
     },
     {
@@ -26,14 +27,16 @@
       "id": "app-server",
       "label": "Application server",
       "type": "Container",
-      "technology": "Includes the Kafka consumer",
+      "description": "Includes the Kafka consumer",
+      "technology": "Tier 2 · Application",
       "parentId": "app-env"
     },
     {
       "id": "kafka",
       "label": "Kafka",
       "type": "System_Ext",
-      "technology": "Cluster topology open"
+      "description": "Cluster topology open",
+      "technology": "Event platform"
     },
     {
       "id": "rac-env",
@@ -52,7 +55,8 @@
       "id": "store",
       "label": "Application datastore",
       "type": "ContainerDb",
-      "technology": "One shared Oracle database",
+      "description": "One shared Oracle database",
+      "technology": "Tier 3 · Oracle RAC",
       "parentId": "rac-env"
     }
   ],

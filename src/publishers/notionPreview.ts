@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { htmlText, renderWikiDiagrams, writeWikiAttachments, type WikiDiagram } from "./wikiDiagrams.js";
+import { htmlText, renderWikiDiagrams, writeWikiAttachments, type WikiDiagram, type RenderedPage } from "./wikiDiagrams.js";
 
 export interface NotionPreview {
   title: string;
@@ -103,7 +103,10 @@ figcaption { margin-top: 5px; color: #67665f; font-size: 14px; }
 }
 
 export async function buildNotionPreview(input: unknown): Promise<NotionPreview> {
-  const { title, description, diagrams } = await renderWikiDiagrams(input);
+  return formatNotionPreview(await renderWikiDiagrams(input));
+}
+
+export function formatNotionPreview({ title, description, diagrams }: RenderedPage): NotionPreview {
   return { title, description, diagrams, html: renderHtml(title, description, diagrams) };
 }
 

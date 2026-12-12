@@ -8,7 +8,7 @@ C4 Architect is a local [Model Context Protocol](https://modelcontextprotocol.io
 
 **Published alpha · [0.2.0-alpha.16](https://github.com/zrack/c4-architect-mcp/releases/tag/v0.2.0-alpha.16) · TypeScript / TSX · Local parsing · MIT licensed**
 
-[Try the example](#try-the-example) · [Walk through my system](#walk-through-my-system) · [What depends on this file?](#what-depends-on-this-file) · [Get started](#get-started) · [npm package](https://www.npmjs.com/package/c4-architect-mcp) · [See the diagrams](#c4-diagrams) · [Contribute](https://github.com/zrack/c4-architect-mcp/blob/main/CONTRIBUTING.md) · [Roadmap](https://github.com/zrack/c4-architect-mcp/blob/main/ROADMAP.md)
+[Try the alpha.17 checkout](#try-the-alpha17-checkout) · [Try the example](#try-the-example) · [Walk through my system](#walk-through-my-system) · [What depends on this file?](#what-depends-on-this-file) · [Get started](#get-started) · [npm package](https://www.npmjs.com/package/c4-architect-mcp) · [See the diagrams](#c4-diagrams) · [Contribute](https://github.com/zrack/c4-architect-mcp/blob/main/CONTRIBUTING.md) · [Roadmap](https://github.com/zrack/c4-architect-mcp/blob/main/ROADMAP.md)
 
 ## Try the example
 
@@ -255,6 +255,58 @@ Open `DATA-FLOW.html` and select Kafka to highlight its outgoing event. To gener
 
 The [seven-view walkthrough (PDF)](https://github.com/zrack/c4-architect-mcp/blob/v0.2.0-alpha.13/docs/reviews/three-tier-kafka-oracle/Walkthrough.pdf) places Data Flow on page 3, between Container and Component. Download the [offline walkthrough (ZIP)](https://github.com/zrack/c4-architect-mcp/releases/download/v0.2.0-alpha.13/Three-tier-architecture.zip) and open `Walkthrough.html` to explore the full example.
 
+## Try the alpha.17 checkout
+
+These commands are available from source on this branch. The npm instructions below still describe published alpha.16. Use a fresh output folder for each document run. The examples use Node.js 22 or 24.
+
+```sh
+npm ci
+npm run build
+node dist/index.js doctor examples/order-service/src --config examples/c4-architect.config.json
+node dist/index.js document --example --out output/kafka
+```
+
+Open `output/kafka/README.md`. Follow the Kafka event from Context through Container, Data Flow, Component, Code, Deployment and Landscape. Each view has editable JSON and Draw.io, a relationship key, interactive HTML, SVG and PNG. Compare the three local page previews from the same input. This command never publishes.
+
+### Document your own system
+
+```sh
+node dist/index.js document --out output/my-system
+```
+
+Answer the prompts about the system, user, request and service. The web client, incoming event and database write are optional. You can also edit [the example answers](examples/order-brief.json) and pass `--brief examples/order-brief.json`. A brief generates Context, Container and Data Flow. It leaves missing interactions out. A write and an event in the same brief do not establish causation, order, or delivery guarantees.
+
+For deeper views supply a [walkthrough manifest](examples/three-tier-kafka-oracle/walkthrough.json) with up to seven models. Use `document --manifest path/to/walkthrough.json --out output/updated`. The new folder includes a portable `walkthrough.json` with local model references, open questions, recorded claims and `page.json` for the existing publishers. Edit the individual models and rerun from the manifest. Regenerating from the brief starts over.
+
+The manifest checks every claim reference. It compares explicit `technology` and `owner` values for nodes with matching types and IDs, ignoring case and repeated whitespace. Use the same optional `entityId` on all representations to join different IDs or types. Use different identities for unrelated nodes. Put contextual descriptions in `description`. This is a literal consistency check. Missing or unspecified values are skipped and equivalent names can require normalization. A conflict stops document generation. The `review-walkthrough` command still saves its report with a separate conflict section and exits 1. MCP clients should inspect `conflicts`.
+
+### Compare matching revisions and enforce a rule
+
+```sh
+node dist/index.js analyze examples/order-service/src --level Component --config examples/c4-architect.config.json --out output/base.json --summary
+node dist/index.js check-rules output/base.json --rules examples/order-rules.json --out output/rules.md
+```
+
+The sample [direct dependency rule](examples/order-rules.json) keeps the API from importing the repository. On a disposable copy, add `import "@storage/orderRepository.js";` to the controller. Run the same scan on the copy with the same mapping, saving `output/head.json`. Then run the review.
+
+```sh
+node dist/index.js review output/base.json output/head.json --focus-changes --rules examples/order-rules.json --out output/PR.md
+```
+
+Use exact graph node IDs from `query`. A rule requires a unique `id`, `from`, `to` and a `reason`. The default severity is `error`. Use `warning` for advice. By default, rules include all observed direct edges. Limit `kinds` to one or more of `import`, `type-import`, `re-export`, `type-re-export`, `dynamic-import` and `require`. Transitive dependencies and imports hidden inside one component are outside the check. Keep rules in a trusted file. They are JSON data.
+
+With valid inputs, both commands return 0 for a pass including warnings, 1 for errors and 2 for incomplete coverage such as missing endpoints, empty scans or partial analysis. Check the JSON status and require a successful run in CI. Review checks the entire head graph including existing violations. The report includes the reason and source locations. Supply the existing GitHub revision options for links to the head commit.
+
+**Before interpreting a diff**, check `comparison.status` and `comparison.imports`. Scans fingerprint the analyzer version, grouping, scope, resolution settings and pre-grouping import references. The source comparison includes importer path, import kind, type-only flag and specifier. It ignores line movement. The graph can change when imports stay the same. Version, scope, mapping or resolver differences stop comparison unless you explicitly pass `--allow-model-changes` to `review` or `diff`. Use that option to inspect model changes. Mixed levels remain invalid. Older snapshots lack fingerprints. Rescan both revisions to remove uncertainty. Partial scans and unavailable metadata produce warnings.
+
+Scope defaults to the scan directory relative to the TypeScript configuration directory or `.` without one. Use a stable `--scope` name for a service across checkouts. Keep source roots, dependency staging and compiler settings comparable. Fingerprints cannot establish runtime behavior or guarantee identical installed dependencies.
+
+### Verify the client connection
+
+Run `node dist/index.js doctor`. It performs a fresh stdio handshake, reports the Node and package versions and lists registered tools. Add `--expected-version 0.2.0-alpha.17` to check the pin, `--manifest FILE` to validate the model inputs, or a source directory with optional `--tsconfig` and `--config` to check resolution. A source scan reads files without executing project code. Diagnostics exit 1 when issues are detected.
+
+The server cannot see which tools your host filters out. Pass a comma-separated list of host-visible tool names via `--visible-tools`, or supply `visibleTools` to `diagnose_setup`. Without a list the client check stays unverified. For a stale list, verify the configured executable and permissions, reconnect and compare again. The CLI remains available independently.
+
 ## Get started
 
 Use Node.js 22 or 24 and npm. Run the pinned alpha without a checkout:
@@ -419,14 +471,17 @@ To name architectural boundaries, supply `configPath` explicitly. The [example c
 
 | Tool | Input | Result |
 | --- | --- | --- |
+| `diagnose_setup` (checkout) | Optional `expectedVersion`, `visibleTools`, `manifestPath`, `targetDir`, `configPath`, `tsconfigPath` | Local server handshake, host differences when provided, scan diagnostics and remediation. |
+| `generate_architecture_docs` (checkout) | `outputDirectory` and one of `brief`, `manifestPath`, or `example: true` | Local documentation, portable models and three offline previews. |
+| `check_architecture_rules` (checkout) | `graphPath`, `rulesPath`, optional `outputPath` | Status, direct violations and their source evidence. Check the returned status, including incomplete coverage. |
 | `review_architecture_walkthrough` | `manifestPath`, `scenarioPath`, `outputPath` | A Markdown report identifying the diagrams a design change affects, the supporting nodes or arrows, and open questions. |
 | `review_replay_walkthrough` | `scenarioPath`, `outputDirectory` | Six Kafka and Oracle replay traces, a Markdown report, and success and restart diagrams paired by checkpoint owner. |
 | `explain_architecture_file` | `targetDir`, `file`, `outputPath`. Optional `tsconfigPath`, `repository`, `commit`, `sourceRoot`, `maxNodes`, `maxEdges`. | A Markdown report and focused diagram of one file’s incoming and outgoing dependencies, with source locations and unresolved imports. |
-| `analyze_architectural_boundaries` | `targetDir`, `c4Level`; optional `configPath`, `tsconfigPath`, `outputPath`, `responseMode` | A saved graph, full response, or compact summary at the requested C4 level. |
+| `analyze_architectural_boundaries` | `targetDir`, `c4Level`; optional `configPath`, `tsconfigPath`, `outputPath`, `responseMode`, `scope` (checkout) | A saved graph, full response, or compact summary at the requested C4 level. |
 | `get_architecture_summary` | `graphPath` | A compact overview of a saved graph and its diagnostics. |
 | `query_architecture_graph` | `graphPath`; optional `nodeId`, `search`, `direction`, `maxDepth`, `maxNodes`, `maxEdges`, `maxBytes`, `includeEvidence` | A bounded neighborhood or search, with truncation reported. |
 | `analyze_file_impact` | `targetDir`, `file`, `outputPath`. Optional `tsconfigPath`, `maxDepth`, `maxNodes`. For GitHub links, supply `repository` and `commit` together, plus `sourceRoot` when scanning a subdirectory. | Direct and indirect importers grouped by distance, with a source-linked path for each file shown. |
-| `compare_architecture_graphs` | `beforePath`, `afterPath`; optional `limit`, `maxBytes` | Change counts and bounded details for snapshots at the same C4 level. |
+| `compare_architecture_graphs` | `beforePath`, `afterPath`; optional `limit`, `maxBytes`, `allowModelChanges` (checkout) | Change counts and bounded details for snapshots at the same C4 level. |
 | `render_architecture_graph` | `graphPath`; optional `title`, `outputPath`, `focus`, `format` | Render a saved graph or a focused neighborhood. Use `format: "drawio"` for editable XML. |
 | `render_c4_mermaid` | `title`, `c4Level`, `nodes`, `relationships`, optional `outputPath` | Mermaid source and a compact server-rendered PNG; saved SVG, PNG, HTML, and Markdown when requested. |
 | `render_c4_drawio` | Authored diagram fields and an optional `outputPath` ending in `.drawio` | Editable Draw.io XML, with a file when requested. |

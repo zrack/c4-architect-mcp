@@ -2,6 +2,13 @@
 
 User-visible changes are recorded here. Unreleased work is not a published package or release.
 
+## 0.2.0-alpha.17 — unreleased
+
+- Check version, grouping, scope and resolver settings before comparing saved graphs. Identify import changes separately from changes in the model.
+- Detect inconsistent technology or ownership across views. Generate a documentation folder from guided answers or an existing walkthrough with `document`.
+- Check forbidden direct dependencies with `check-rules` or `review --rules`. Preserve the source location and the reason for each violation.
+- Verify the local stdio server, configuration and client-visible tool list with `doctor`. Expose diagnostics, documents and rules through MCP.
+
 ## 0.2.0-alpha.16 — 2026-11-26
 
 - Trace direct and indirect dependents of a TypeScript or TSX file with `$what-depends-on-this-file`, the `impact-file` command, or the `analyze_file_impact` MCP tool. The focused diagram and Markdown report show a shortest import path to the selected file with source evidence for each hop. [TakeNote impact report](examples/takenote/impact/NoteEditor.md)

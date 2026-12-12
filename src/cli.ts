@@ -14,6 +14,10 @@ import { writeReplayWalkthrough } from "./renderers/replayWalkthrough.js";
 import { runAdoWiki } from "./publishers/adoWiki.js";
 import { runConfluence } from "./publishers/confluence.js";
 import { runNotion } from "./publishers/notion.js";
+import { askForBrief } from "./model/brief.js";
+import { generateDocuments } from "./renderers/document.js";
+import { checkArchitectureRules } from "./renderers/rules.js";
+import { diagnoseSetup } from "./doctor.js";
 import { version } from "./version.js";
 
 const explainUsage = `explain-file <directory> <file> --out FILE.md [--tsconfig tsconfig.json] [--nodes 25] [--edges 50]
@@ -32,12 +36,20 @@ Files are saved in c4-replay under the current directory. A repeat run uses c4-r
 `;
 const dataFlowHelp = "For a data-flow diagram, set c4Level to DataFlow and use ExternalEntity, Process, and DataStore nodes.\nEach relationship names the data and points from its origin to its receiver. At least one endpoint must be a Process.";
 
+const guides = {
+  document: "document [--brief answers.json | --manifest walkthrough.json | --example] --out NEW_DIRECTORY\n    Ask for design inputs when no source is given. Generate editable views and offline previews.",
+  doctor: "doctor [directory] [--config config.json] [--tsconfig tsconfig.json] [--manifest walkthrough.json]\n    [--expected-version VERSION] [--visible-tools NAME,NAME]\n    Check the bundled server and compare a supplied host tool list.",
+  "check-rules": "check-rules <graph.json> --rules rules.json [--out RULES.md]\n    Check direct Component dependencies. Exit 1 for violations or 2 for incomplete coverage.",
+};
 const help = `C4-Architect ${version}
 
 No arguments: start the MCP server over stdio.
 
+  ${guides.doctor}
+  ${guides.document}
+  ${guides["check-rules"]}
   demo replay     Try the bundled Kafka and Oracle RAC replay walkthrough.
-  analyze <directory> --level Component --out graph.json [--config config.json] [--tsconfig tsconfig.json] [--commit SHA] [--summary]
+  analyze <directory> --level Component --out graph.json [--config config.json] [--tsconfig tsconfig.json] [--commit SHA] [--scope NAME] [--summary]
   ${explainUsage}
   ${impactUsage}
   render <graph.json> --out ARCHITECTURE.md [--title "Architecture"] [--node ID [--direction both] [--depth 1] [--nodes 25] [--edges 50]]
@@ -51,8 +63,8 @@ No arguments: start the MCP server over stdio.
   publish-notion <document.json> --out PREVIEW_DIRECTORY [--publish --parent-page-id ID]
   summary <graph.json>
   query <graph.json> [--node ID | --search TEXT] [--direction both] [--depth 1] [--nodes 25] [--edges 50] [--bytes 16000] [--evidence]
-  diff <before.json> <after.json> [--limit 25] [--bytes 16000]
-  review <before.json> <after.json> --out REVIEW.md [--title "Architecture review"] [--focus-changes]
+  diff <before.json> <after.json> [--limit 25] [--bytes 16000] [--allow-model-changes]
+  review <before.json> <after.json> --out REVIEW.md [--title "Architecture review"] [--focus-changes] [--rules rules.json] [--allow-model-changes]
     [--github-repo OWNER/REPO [--head-github-repo FORK/REPO] [--source-root REPO_RELATIVE_PATH]]
   ${walkthroughUsage}
   ${replayUsage}
@@ -105,6 +117,10 @@ export async function runCli(args: string[]): Promise<boolean> {
   if (args.length === 1 && ["--help", "-h", "help"].includes(args[0])) { process.stdout.write(help); return true; }
   if (args.length === 1 && ["--version", "-v"].includes(args[0])) { process.stdout.write(version + "\n"); return true; }
   const [command, ...rest] = args;
+  if (Object.hasOwn(guides, command) && rest.length === 1 && ["--help", "-h"].includes(rest[0])) {
+    process.stdout.write(guides[command as keyof typeof guides] + "\n");
+    return true;
+  }
   if (command === "demo") {
     if (rest.length === 1 && rest[0] === "replay") {
       await runReplayDemo();
@@ -140,7 +156,10 @@ export async function runCli(args: string[]): Promise<boolean> {
   }
   const fileFlags = ["out", "tsconfig", "nodes", "github-repo", "commit", "source-root"];
   const specs: Record<string, string[]> = {
-    analyze: ["level", "out", "config", "tsconfig", "commit", "summary"], render: ["out", "title", "node", "direction", "depth", "nodes", "edges"], summary: [],
+    doctor: ["expected-version", "visible-tools", "config", "tsconfig", "manifest"],
+    document: ["out", "brief", "manifest", "example"],
+    "check-rules": ["rules", "out"],
+    analyze: ["scope", "level", "out", "config", "tsconfig", "commit", "summary"], render: ["out", "title", "node", "direction", "depth", "nodes", "edges"], summary: [],
     "explain-file": [...fileFlags, "edges"],
     "impact-file": [...fileFlags, "depth"],
     "render-diagram": ["out"],
@@ -149,8 +168,8 @@ export async function runCli(args: string[]): Promise<boolean> {
     "publish-ado-wiki": ["out", "publish", "organization", "project", "wiki", "page"],
     "publish-confluence": ["out", "publish", "site", "space-id", "parent-id", "page-id", "cloud-id"],
     "publish-notion": ["out", "publish", "parent-page-id"],
-    query: ["node", "search", "direction", "depth", "nodes", "edges", "bytes", "evidence"], diff: ["limit", "bytes"],
-    review: ["out", "title", "github-repo", "head-github-repo", "source-root", "focus-changes"],
+    query: ["node", "search", "direction", "depth", "nodes", "edges", "bytes", "evidence"], diff: ["limit", "bytes", "allow-model-changes"],
+    review: ["allow-model-changes", "rules", "out", "title", "github-repo", "head-github-repo", "source-root", "focus-changes"],
     "review-walkthrough": ["out"],
     "review-replay": ["out"],
   };
@@ -161,24 +180,43 @@ export async function runCli(args: string[]): Promise<boolean> {
     if (!arg.startsWith("--")) { positional.push(arg); continue; }
     const flag = arg.slice(2);
     if (!specs[command].includes(flag) || flags.has(flag)) throw new Error(`Unknown or duplicate option: ${arg}`);
-    if (["summary", "evidence", "publish", "focus-changes"].includes(flag)) flags.set(flag, true);
+    if (["summary", "evidence", "publish", "focus-changes", "example", "allow-model-changes"].includes(flag)) flags.set(flag, true);
     else {
       const value = rest[++i];
       if (!value || value.startsWith("--")) throw new Error(`Missing value for ${arg}`);
       flags.set(flag, value);
     }
   }
-  if (positional.length !== (isFileReport || ["diff", "review", "review-walkthrough"].includes(command) ? 2 : 1)) throw new Error(`Invalid arguments for ${command}. Use --help.`);
+  const count = isFileReport || ["diff", "review", "review-walkthrough"].includes(command) ? 2 : command === "document" ? 0 : 1;
+  if (positional.length !== count && !(command === "doctor" && !positional.length)) throw new Error(`Invalid arguments for ${command}. Use --help.`);
   const str = (key: string) => flags.get(key) as string | undefined;
   const num = (key: string) => flags.has(key) ? Number(str(key)) : undefined;
-  if (command === "analyze") {
+  if (command === "doctor") {
+    const result = await diagnoseSetup({ expectedVersion: str("expected-version"), targetDir: positional[0],
+      configPath: str("config"), tsconfigPath: str("tsconfig"), manifestPath: str("manifest"),
+      visibleTools: str("visible-tools")?.split(",").map(tool => tool.trim()).filter(Boolean) });
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    if (!result.ok) process.exitCode = 1;
+  } else if (command === "document") {
+    const outputDirectory = str("out"), manifestPath = str("manifest"), file = str("brief"), example = flags.has("example");
+    if (!outputDirectory) throw new Error("document requires --out NEW_DIRECTORY");
+    if ([file, example, manifestPath].filter(Boolean).length > 1) throw new Error("Choose only one of --brief, --manifest or --example.");
+    const brief = file ? JSON.parse(await fs.readFile(file, "utf8")) : example || manifestPath ? undefined : await askForBrief();
+    json(await generateDocuments({ outputDirectory, brief, example, manifestPath }));
+  } else if (command === "check-rules") {
+    const rules = str("rules");
+    if (!rules) throw new Error("check-rules requires --rules rules.json");
+    const result = await checkArchitectureRules(positional[0], rules, str("out"));
+    json(result);
+    if (result.status !== "passed") process.exitCode = result.status === "failed" ? 1 : 2;
+  } else if (command === "analyze") {
     const level = str("level") ?? "Component";
     if (!["Context", "Container", "Component"].includes(level)) throw new Error("--level must be Context, Container, or Component");
     const out = str("out");
     if (!out) throw new Error("analyze requires --out graph.json");
     const commit = str("commit");
     if (commit && !/^[0-9a-f]{40}$/i.test(commit)) throw new Error("--commit must be a full 40-character Git commit SHA");
-    const graph = await analyzeDirectory(path.resolve(positional[0]), level as AbstractionLevel, { configPath: str("config"), tsconfigPath: str("tsconfig") });
+    const graph = await analyzeDirectory(path.resolve(positional[0]), level as AbstractionLevel, { configPath: str("config"), tsconfigPath: str("tsconfig"), scope: str("scope") });
     if (commit) graph.metadata.commit = commit.toLowerCase();
     await fs.mkdir(path.dirname(path.resolve(out)), { recursive: true });
     await writeArchitectureGraph(out, graph);
@@ -266,7 +304,9 @@ export async function runCli(args: string[]): Promise<boolean> {
   } else if (command === "review-walkthrough") {
     const out = str("out");
     if (!out) throw new Error("review-walkthrough requires --out REVIEW.md");
-    json(await writeWalkthroughReview(positional[0], positional[1], out));
+    const result = await writeWalkthroughReview(positional[0], positional[1], out);
+    json(result);
+    if (result.conflicts.length) process.exitCode = 1;
   } else if (command === "review") {
     const out = str("out");
     if (!out) throw new Error("review requires --out REVIEW.md");
@@ -275,7 +315,10 @@ export async function runCli(args: string[]): Promise<boolean> {
     const headRepository = str("head-github-repo");
     if (headRepository && !repository) throw new Error("--head-github-repo requires --github-repo OWNER/REPO");
     const sourceLinks = repository ? { repository, sourceRoot, headRepository } : undefined;
-    json(await writeArchitectureReview(positional[0], positional[1], out, str("title"), sourceLinks, flags.has("focus-changes")));
-  } else json(compareArchitectureGraphs(await readArchitectureGraph(positional[0]), await readArchitectureGraph(positional[1]), { limit: num("limit"), maxBytes: num("bytes") }));
+    const result = await writeArchitectureReview(positional[0], positional[1], out, str("title"), sourceLinks, flags.has("focus-changes"),
+      { allowModelChanges: flags.has("allow-model-changes"), rulesPath: str("rules") });
+    json(result);
+    if (result.rules && result.rules.status !== "passed") process.exitCode = result.rules.status === "failed" ? 1 : 2;
+  } else json(compareArchitectureGraphs(await readArchitectureGraph(positional[0]), await readArchitectureGraph(positional[1]), { limit: num("limit"), maxBytes: num("bytes"), allowModelChanges: flags.has("allow-model-changes") }));
   return true;
 }

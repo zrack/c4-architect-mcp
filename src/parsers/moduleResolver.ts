@@ -1,6 +1,7 @@
 import path from "node:path";
 import { isBuiltin } from "node:module";
 import ts from "typescript";
+import { fingerprint } from "../model/comparison.js";
 import type { GraphDiagnostic } from "../model/graph.js";
 import type { DependencyKind } from "./syntaxFacts.js";
 
@@ -32,6 +33,7 @@ export interface Resolution {
 
 export interface ModuleResolver {
   configPath?: string;
+  resolutionFingerprint: string;
   outputDirectories: string[];
   diagnostics: GraphDiagnostic[];
   resolve(specifier: string, containingFile: string, kind: DependencyKind, modeOverride?: "require"): Resolution;
@@ -165,7 +167,12 @@ export function createModuleResolver(scanRoot: string, manifestFiles: string[], 
     if (options.baseUrl) candidates.push(path.resolve(options.baseUrl, specifier));
     return candidates.find(isExistingAsset);
   }
-  return { configPath, outputDirectories, diagnostics, resolve(specifier, containingFile, kind, modeOverride) {
+  // Include inherited TypeScript settings, independent of the checkout's absolute location.
+  const settings = JSON.parse(JSON.stringify(options, (_, value) =>
+    typeof value === "string" && path.isAbsolute(value) ? slash(path.relative(scanRoot, value)) : value));
+  const resolutionFingerprint = fingerprint({ typescript: ts.version, settings, workspaces: patterns,
+    config: configPath && slash(path.relative(scanRoot, configPath)) });
+  return { configPath, resolutionFingerprint, outputDirectories, diagnostics, resolve(specifier, containingFile, kind, modeOverride) {
     const resolved = ts.resolveModuleName(specifier, containingFile, options, host, cache, undefined, resolutionMode(containingFile, modeOverride === "require" ? "require" : kind)).resolvedModule;
     const bare = !specifier.startsWith(".") && !path.isAbsolute(specifier) && !specifier.startsWith("#");
     const aliasTargets = bare ? pathAliasTargets(specifier) : undefined;

@@ -43,6 +43,17 @@ try {
   const summary = JSON.parse(await run(process.execPath, [entry, 'analyze', 'src', '--out', graphPath, '--summary']));
   assert.equal(summary.counts.sources, 2); assert.equal(summary.counts.edges, 1);
   assert.equal(summary.analysisStatus, 'complete');
+  const doctor = JSON.parse(await run(process.execPath, [entry, 'doctor', '--expected-version', pkg.version]));
+  assert.equal(doctor.ok, true);
+  for (const tool of ['diagnose_setup', 'generate_architecture_docs', 'check_architecture_rules']) assert.ok(doctor.tools.includes(tool));
+  const example = name => path.join(installed, 'examples', name);
+  const docs = JSON.parse(await run(process.execPath, [entry, 'document', '--brief', example('order-brief.json'), '--out', 'guided']));
+  assert.equal(docs.views, 3);
+  assert.equal(docs.published, false);
+  await run(process.execPath, [entry, 'analyze', example('order-service/src'), '--config', example('c4-architect.config.json'),
+    '--out', 'orders.json', '--summary']);
+  const checked = JSON.parse(await run(process.execPath, [entry, 'check-rules', 'orders.json', '--rules', example('order-rules.json')]));
+  assert.equal(checked.status, 'passed');
   const rendering = JSON.parse(await run(process.execPath, [entry, 'render', graphPath, '--out', 'diagram.md']));
   assert.equal(rendering.layout.engine, 'elk'); assert.equal(rendering.layout.nodeCount, 2);
   const dataFlowModel = path.join(installed, 'examples/three-tier-kafka-oracle/data-flow.json');
@@ -126,5 +137,5 @@ try {
   assert.equal(await fs.readFile(path.join(fixture, 'consumer.ts'), 'utf8'), 'export const uncommitted = true;\n');
   assert.ok((await fs.stat(review.diagram.html)).size > 100);
   for (const extension of ['md','svg','png','html']) assert.ok((await fs.stat(path.join(temporary, `diagram.${extension}`))).size > 100);
-  console.log(`Package smoke passed: ${packed.files.length} approved files, production-only install, executable bin, parser, resolver, rendering, PR review, file impact, both bridge placements and all six replay cases from the first-run shortcut.`);
+  console.log(`Package smoke passed: ${packed.files.length} approved files, production-only install, executable bin, doctor, guided documents, rules, parser, resolver, rendering, PR review, file impact, both bridge placements and all six replay cases from the first-run shortcut.`);
 } finally { await fs.rm(temporary, { recursive: true, force: true }); }

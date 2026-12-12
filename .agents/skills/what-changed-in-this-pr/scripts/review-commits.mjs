@@ -20,7 +20,7 @@ function relativePath(value) {
 }
 
 async function main() {
-  const { values } = parseArgs({ options });
+  const { values } = parseArgs({ options: { ...options, 'allow-model-changes': { type: 'boolean' } } });
   for (const name of ['github-repo', 'base', 'head', 'out']) {
     if (!values[name]) throw new Error(`Missing --${name}`);
   }
@@ -84,6 +84,7 @@ async function main() {
     if (config && !configSnapshots.length) throw new Error(`Boundary configuration missing from both snapshots: ${config}`);
     const reviewArgs = ['review', ...graphs, '--out', output, '--focus-changes', '--github-repo', values['github-repo'], '--source-root', sourceRoot];
     if (values['head-github-repo']) reviewArgs.push('--head-github-repo', values['head-github-repo']);
+    if (values['allow-model-changes']) reviewArgs.push('--allow-model-changes');
     if (values.title) reviewArgs.push('--title', values.title);
     const result = await run(...reviewArgs);
     completed = true;

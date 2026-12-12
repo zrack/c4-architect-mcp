@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "forbidden": [
+    {
+      "id": "api-through-orders",
+      "from": "component:api",
+      "to": "component:storage",
+      "reason": "Use order orchestration so the API cannot bypass order validation.",
+      "severity": "error"
+    }
+  ]
+}
