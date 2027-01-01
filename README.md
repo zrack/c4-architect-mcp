@@ -114,6 +114,8 @@ PR #16 added ten internal dependencies when it introduced `explain-this-file`. F
 
 [![Focused Component diagram of PR #16 with ten numbered arrows. R06 and R08 connect the CLI and MCP server to the explainFile renderer.](https://raw.githubusercontent.com/zrack/c4-architect-mcp/v0.2.0-alpha.12/docs/reviews/pr-16/PR-16.focus-9032b03b69eb2b17.png)](https://raw.githubusercontent.com/zrack/c4-architect-mcp/v0.2.0-alpha.12/docs/reviews/pr-16/PR-16.focus-9032b03b69eb2b17.png)
 
+[Review the ten imports yourself](https://github.com/zrack/zrack/blob/main/cases/imports.md). The field manual pairs this report with a review prompt and a check on what a dependency diagram can tell you.
+
 ## Explain this file
 
 > Use $explain-this-file on `NoteEditor.tsx` in `./src`. What imports it, and what does it import? Show me the focused diagram and the source lines for both directions.
